@@ -172,8 +172,10 @@ def normalize_menu(menu, cfg, allow_empty=False):
                 product_id = uuid_field(item.get('itemId') or '')
                 if not product_id:
                     raise ValueError('Нет UUID блюда')
-                if item.get('type','DISH') != 'DISH' or item.get('orderItemType','Product') != 'Product':
+                if item.get('orderItemType','Product') != 'Product':
                     skipped.append(title + ': комбо или составное блюдо'); continue
+                if item.get('type','DISH') not in ('DISH', 'GOODS'):
+                    skipped.append(title + ': неподдерживаемый тип номенклатуры'); continue
                 if item.get('canSetOpenPrice') or item.get('isMarked'):
                     skipped.append(title + ': открытая цена или маркировка не поддерживаются'); continue
                 if category.get('schedules') or category.get('scheduleId'):
@@ -239,23 +241,28 @@ def normalize_menu(menu, cfg, allow_empty=False):
 
 
 def prepare_preview(c, data, replace_source=None):
-    if replace_source and replace_source.split('|')[0] != data['source'].split('|')[0]:
+    organization = data['source'].split('|', 1)[0].lower()
+    if replace_source and replace_source.split('|', 1)[0].lower() != organization:
         raise ValueError('Переключение допускается только между меню одной организации.')
     products = [dict(p) for p in c.execute('SELECT * FROM products')]
+    # One selected external menu replaces earlier menus/price categories for this organization.
+    sources = {data['source']}
+    sources.update(p['iiko_source'] for p in products
+                   if p['iiko_source'] and p['iiko_source'].split('|', 1)[0].lower() == organization)
     matched = set()
     for row in data['rows']:
         existing = [p for p in products if p['iiko_id']==row['iiko_id'] and p['iiko_size']==row['iiko_size']]
         if len(existing)>1:
             raise ValueError(f'{row["name"]}: несколько местных карточек с одинаковыми UUID')
         old = existing[0] if existing else None
-        if old and old['iiko_source'] not in ('',data['source'],replace_source):
-            raise ValueError(f'{row["name"]}: карточка уже связана с другим меню/организацией')
+        if old and old['iiko_source'] and old['iiko_source'] not in sources:
+            raise ValueError(f'{row["name"]}: карточка уже связана с другой организацией')
         row['local_id'] = old['id'] if old else None
         row['old_price'] = old['price'] if old else None
         if old:
             matched.add(old['id'])
         row['photo_supported'] = photo_allowed(row['photo_url'])
-    data['hide_ids'] = [p['id'] for p in products if p['iiko_source'] in (data['source'],replace_source) and p['id'] not in matched and (p['iiko_available'] or p['active'])]
+    data['hide_ids'] = [p['id'] for p in products if p['iiko_source'] in sources and p['id'] not in matched and (p['iiko_available'] or p['active'])]
     return data
 
 

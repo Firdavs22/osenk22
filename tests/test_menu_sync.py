@@ -1,5 +1,6 @@
 import asyncio
 import io
+import re
 import time
 from urllib.parse import urlencode
 
@@ -21,6 +22,108 @@ def imported():
 def due():
     with db.connect(True) as c:
         c.execute('UPDATE menu_sync SET next_run=-1')
+
+
+@pytest.mark.parametrize('selection', [
+    {'external_menu':'100464'},
+    {'price_category':'44444444-4444-4444-8444-444444444444'},
+])
+def test_preview_after_saving_new_menu_preserves_cards_and_replaces_old_catalog(client, monkeypatch, selection):
+    set_config('iiko', CFG)
+    imp.apply_import(batch(menu()))
+    original = imported()
+    old_source = imp.source_key(CFG)
+    foreign_source = '55555555-5555-4555-8555-555555555555|123|'
+    with db.connect(True) as c:
+        c.execute("UPDATE products SET active=1,photo='own.jpg',ingredients='Мой состав',"
+                  "description='Моё описание',tags='Хит' WHERE id=?", (original['id'],))
+        removed = c.execute("INSERT INTO products(category_id,name,ingredients,price,iiko_id,iiko_source,active) "
+                            "VALUES (1,'Старая позиция','Состав',100,?,?,1)", (ORG, old_source)).lastrowid
+        foreign = c.execute("INSERT INTO products(category_id,name,ingredients,price,iiko_id,iiko_source,active) "
+                            "VALUES (1,'Другая организация','Состав',100,?,?,1)",
+                            ('66666666-6666-4666-8666-666666666666', foreign_source)).lastrowid
+    target_cfg = {**CFG, **selection}
+    set_config('iiko', target_cfg)
+    target = menu()
+    target['id'] = target_cfg['external_menu']
+    target['itemCategories'][0]['name'] = 'Новая категория'
+    target['itemCategories'][0]['items'][0]['itemSizes'][0]['prices'][0]['price'] = 810
+
+    async def api(cfg, path, body):
+        assert body['externalMenuId'] == target_cfg['external_menu']
+        assert body.get('priceCategoryId', '') == target_cfg['price_category']
+        return target
+
+    monkeypatch.setattr(imp, 'iiko_call', api)
+    csrf = login(client)
+    before = [dict(p) for p in db.products()]
+    page = client.post('/admin/integrations/iiko/menu-preview', data={'csrf':csrf})
+    assert page.status_code == 200 and 'Применить импорт' in page.text
+    token = re.search(r'name="import_token" value="([^"]+)"', page.text).group(1)
+    assert [dict(p) for p in db.products()] == before
+    response = client.post('/admin/integrations/iiko/menu-apply', data={'csrf':csrf, 'import_token':token})
+    assert response.status_code == 200
+    updated = imported()
+    assert updated['id'] == original['id'] and updated['active'] == 1 and updated['price'] == 81000
+    assert updated['iiko_source'] == imp.source_key(target_cfg)
+    assert updated['photo'] == 'own.jpg' and updated['ingredients'] == 'Мой состав'
+    assert updated['description'] == 'Моё описание' and updated['tags'] == 'Хит'
+    assert updated['category_id'] != original['category_id']
+    assert db.product(removed)['active'] == 0 and db.product(removed)['iiko_resume_active'] == 1
+    assert db.product(foreign)['active'] == 1 and db.product(1)['active'] == 1
+    after = [dict(p) for p in db.products()]
+    client.post('/admin/integrations/iiko/menu-apply', data={'csrf':csrf, 'import_token':token})
+    assert [dict(p) for p in db.products()] == after
+
+
+@pytest.mark.parametrize('shared_product', [True, False])
+def test_auto_sync_switches_menu_and_can_restore_old_menu(shop, monkeypatch, shared_product):
+    set_config('iiko', CFG)
+    imp.apply_import(batch(menu()))
+    original = imported()
+    with db.connect(True) as c:
+        c.execute('UPDATE products SET active=1 WHERE id=?', (original['id'],))
+    target_cfg = {**CFG, 'external_menu':'100464', 'auto_sync':True}
+    set_config('iiko', target_cfg)
+    target = menu()
+    target['id'] = 100464
+    if not shared_product:
+        target['itemCategories'][0]['items'][0]['itemId'] = ORG
+
+    async def api(*args):
+        return target
+
+    monkeypatch.setattr(imp, 'iiko_call', api)
+    due()
+    asyncio.run(sync.sync_tick())
+    with db.connect() as c:
+        assert not c.execute('SELECT error FROM menu_sync').fetchone()[0]
+        row = c.execute('SELECT * FROM products WHERE iiko_source=?', (imp.source_key(target_cfg),)).fetchone()
+        assert row and row['active'] == int(shared_product)
+    assert imported()['active'] == int(shared_product)
+    snapshot = [dict(p) for p in db.products()]
+    due()
+    asyncio.run(sync.sync_tick())
+    assert [dict(p) for p in db.products()] == snapshot
+    set_config('iiko', {**CFG, 'auto_sync':True})
+    target = menu()
+    due()
+    asyncio.run(sync.sync_tick())
+    assert imported()['id'] == original['id'] and imported()['active'] == 1
+    assert imported()['iiko_source'] == imp.source_key(CFG)
+
+
+def test_menu_switch_rejects_matching_product_from_another_organization(shop):
+    set_config('iiko', CFG)
+    imp.apply_import(batch(menu()))
+    with db.connect(True) as c:
+        c.execute("UPDATE products SET iiko_source=? WHERE iiko_id=?",
+                  ('55555555-5555-4555-8555-555555555555|123|', PRODUCT))
+    before = [dict(p) for p in db.products()]
+    with db.connect() as c:
+        with pytest.raises(ValueError, match='другой организацией'):
+            imp.prepare_preview(c, imp.normalize_menu(menu(), CFG))
+    assert [dict(p) for p in db.products()] == before
 
 
 def test_scheduler_interval_category_move_and_no_duplicates(shop,monkeypatch):

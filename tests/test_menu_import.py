@@ -95,6 +95,19 @@ def test_duplicate_and_ambiguous_menu_rejected_and_unsupported_skipped():
     assert len(parsed['rows'])==1 and 'модификаторы' in parsed['skipped'][0]
 
 
+def test_goods_import_as_products_and_keep_marking_and_modifier_checks():
+    data = menu()
+    item = data['itemCategories'][0]['items'][0]
+    item['type'] = 'GOODS'
+    parsed = imp.normalize_menu(data, CFG)
+    assert parsed['rows'][0]['iiko_id'] == PRODUCT and parsed['rows'][0]['price'] == 65050
+    item['isMarked'] = True
+    assert not imp.normalize_menu(data, CFG, allow_empty=True)['rows']
+    item['isMarked'] = False
+    item['itemSizes'][0]['itemModifierGroups'] = [{'name':'Обязательный соус'}]
+    assert not imp.normalize_menu(data, CFG, allow_empty=True)['rows']
+
+
 def test_routes_require_admin_csrf_and_explicit_apply(client,monkeypatch):
     assert client.post('/admin/integrations/iiko/menu-preview',follow_redirects=False).status_code==303
     csrf=login(client);set_config('iiko',CFG)
