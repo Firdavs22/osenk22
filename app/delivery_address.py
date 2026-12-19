@@ -1,4 +1,5 @@
 """Structured checkout addresses with a readable snapshot for existing order views."""
+import re
 
 FIELDS = {
     'city': ('Город', 100), 'street': ('Улица', 100), 'house': ('Дом', 10),
@@ -43,7 +44,43 @@ def full(parts):
     return ', '.join(result)
 
 
-def for_iiko(parts):
+def for_iiko(parts, address_format='City'):
     parts = normalize(parts)
-    return {'type': 'city', 'line1': line1(parts),
-            **{k: parts[k] for k in ('flat', 'entrance', 'floor', 'doorphone') if parts[k]}}
+    extra = {k: parts[k] for k in ('flat', 'entrance', 'floor', 'doorphone') if parts[k]}
+    if address_format == 'City':
+        return {'type': 'city', 'line1': line1(parts), **extra}
+    if address_format != 'Legacy':
+        raise ValueError('Неизвестный формат адреса iiko')
+    if parts['building']:
+        extra['building'] = parts['building']
+    return {'type': 'legacy', 'street': {'city': parts['city'], 'name': parts['street']},
+            'house': parts['house'], **extra}
+
+
+def legacy_from_text(text):
+    """Only parse the comma-separated format requested by the chat bots."""
+    fields = [v.strip() for v in text.split(',')]
+    error = 'Для Legacy укажите город, улицу и дом через запятую. Проверьте адрес заказа вручную.'
+    if len(fields) < 3 or not all(fields[:3]):
+        raise ValueError(error)
+    city, street, house, *details = fields
+    house = re.sub(r'^(?:дом|д)\.?\s*(?=\d)', '', house, flags=re.I)
+    if not re.fullmatch(r'\d[\w/-]*', house):
+        raise ValueError(error)
+    parts = dict(city=city, street=street, house=house)
+    labels = {'flat': r'квартира|кв|офис', 'building': r'корпус|корп|стр|строение',
+              'floor': 'этаж|эт', 'entrance': 'подъезд|под', 'doorphone': 'домофон'}
+    for i, detail in enumerate(details):
+        for key, pattern in labels.items():
+            match = re.fullmatch(rf'(?:{pattern})\.?\s*[:№]?\s*([^\s,]+)', detail, re.I)
+            if match:
+                value = match[1]
+                break
+        else:
+            if i >= 3 or not detail.isdigit():
+                raise ValueError(error)
+            key, value = ('flat', 'entrance', 'floor')[i], detail
+        if key in parts:
+            raise ValueError(error)
+        parts[key] = value
+    return for_iiko(parts, 'Legacy')

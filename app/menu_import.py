@@ -20,6 +20,7 @@ from . import config, db
 from .integrations import iiko_call, uuid_field
 from .vault import get_config
 from .catalog_labels import clean_label, label_key, unique_labels
+from .iiko_delivery import reserved
 
 router = APIRouter()
 
@@ -168,6 +169,8 @@ def normalize_menu(menu, cfg, allow_empty=False):
             raise ValueError('Название категории должно содержать от 1 до 50 символов')
         for item in category.get('items') or []:
             title = str(item.get('name') or '').strip()
+            if reserved(item) or (cfg.get('delivery_product') and item.get('itemId') == cfg['delivery_product']):
+                continue
             try:
                 product_id = uuid_field(item.get('itemId') or '')
                 if not product_id:

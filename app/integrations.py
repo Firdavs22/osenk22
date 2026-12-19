@@ -198,16 +198,35 @@ async def bank_webhook(request: Request):
         raise HTTPException(400, 'Invalid notification')
 
 
+async def iiko_token(cfg, client):
+    response = await client.post(IIKO_API+'/api/v2/access_token', json={
+        'apiKey': cfg['api_key'], 'appId': cfg['app_id'], 'clientSecret': cfg['client_secret']})
+    response.raise_for_status()
+    token = response.json().get('token')
+    if not isinstance(token, str) or not token:
+        raise ValueError('iiko не вернула токен доступа')
+    return token
+
+
 async def iiko_call(cfg, path, body, token=None):
     async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
         if token is None:
-            response = await client.post(IIKO_API+'/api/v2/access_token', json={
-                'apiKey': cfg['api_key'], 'appId': cfg['app_id'], 'clientSecret': cfg['client_secret']})
-            response.raise_for_status()
-            token = response.json()['token']
+            token = await iiko_token(cfg, client)
         response = await client.post(IIKO_API+path, json=body, headers={'Authorization': 'Bearer '+token})
         response.raise_for_status()
         return response.json()
+
+
+async def delivery_settings(cfg, fee):
+    from .iiko_delivery import resolve
+    async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+        token = await iiko_token(cfg, client)
+
+    async def read(path, body):
+        return await iiko_call(cfg, path, body, token)
+
+    fmt, product, size, source = await resolve(cfg, fee, read)
+    return dict(cfg, address_format=fmt, delivery_product=product, delivery_size=size), token, source
 
 
 def queue_iiko(c, oid):
@@ -230,20 +249,27 @@ def iiko_payload(row, cfg):
         items.append(item)
     if order['delivery']:
         if not cfg.get('delivery_product'):
-            raise ValueError('Укажите UUID услуги доставки в интеграции iiko')
-        items.append({'type': 'Product', 'productId': cfg['delivery_product'], 'amount': 1, 'price': order['delivery']/100})
+            raise ValueError('Не найдена позиция доставки в iiko. Проверьте доставку в настройках.')
+        service = {'type': 'Product', 'productId': cfg['delivery_product'], 'amount': 1, 'price': order['delivery']/100}
+        if cfg.get('delivery_size'):
+            service['productSizeId'] = cfg['delivery_size']
+        items.append(service)
+    if sum(p['price'] * p['quantity'] for p in products) + order['delivery'] != order['total']:
+        raise ValueError('Сумма позиций и доставки не совпадает с итогом заказа. Проверьте заказ вручную.')
     body = {'id': row['external_id'], 'externalNumber': str(order['id']), 'phone': order['phone'],
             'orderServiceType': 'DeliveryByCourier' if order['method']=='delivery' else 'DeliveryByClient',
             'items': items, 'comment': f"{order['customer']}. {order['comment']}",
             'customer': {'type': 'one-time', 'name': order['customer']}}
     if order['method']=='delivery':
-        # Free-form address is supported by AddressCity on restaurants configured for City.
-        if not cfg.get('city_format'):
-            raise ValueError('Для доставки включите формат адреса City в iiko и настройках интеграции')
+        from .delivery_address import for_iiko, legacy_from_text
+        fmt = cfg.get('address_format') or ('City' if cfg.get('city_format') else None)
+        if fmt not in ('City', 'Legacy'):
+            raise ValueError('Не удалось определить формат адреса iiko')
         parts = json.loads(order['address_parts'])
         if parts:
-            from .delivery_address import for_iiko
-            address = for_iiko(parts)
+            address = for_iiko(parts, fmt)
+        elif fmt == 'Legacy':
+            address = legacy_from_text(order['address'])
         else:
             if len(order['address']) > 250:
                 raise ValueError('Для iiko адрес должен быть не длиннее 250 символов')
@@ -260,28 +286,70 @@ def iiko_payload(row, cfg):
 async def process_iiko(oid):
     with db.connect() as c:
         row = dict(c.execute('SELECT * FROM iiko_jobs WHERE order_id=?', (oid,)).fetchone())
-        status = c.execute('SELECT status FROM orders WHERE id=?', (oid,)).fetchone()[0]
+        order = c.execute('SELECT status,method,delivery,total,currency FROM orders WHERE id=?', (oid,)).fetchone()
     cfg = unseal(row['credentials'])
+    token = None
     if row['state'] == 'pending':
-        if status == 'cancelled':
+        if order['status'] in ('cancelled', 'done'):
             with db.connect(True) as c:
-                c.execute("UPDATE iiko_jobs SET state='cancelled' WHERE order_id=?", (oid,))
+                c.execute("UPDATE iiko_jobs SET state='cancelled' WHERE order_id=? AND state='pending'", (oid,))
             return
+        if order['method'] == 'delivery':
+            # A previously blocked order may already have been entered by hand.
+            if row['error'].startswith(('Укажите UUID услуги доставки', 'Для доставки включите формат адреса City')):
+                with db.connect(True) as c:
+                    c.execute("""UPDATE iiko_jobs SET attempts=60, error='Старый заказ. Сверьте с кассой перед запуском отправки.'
+                                 WHERE order_id=? AND state='pending' AND error=?""", (oid, row['error']))
+                return
+            cfg, token, _ = await delivery_settings(cfg, order['delivery'])
         body = iiko_payload(row, cfg)
         with db.connect(True) as c:
-            claimed = c.execute("UPDATE iiko_jobs SET state='checking',payload=?,next_try=?,attempts=attempts+1 WHERE order_id=? AND state='pending'",
-                                (json.dumps(body,ensure_ascii=False),time.time()+60,oid)).rowcount
+            claimed = c.execute("""UPDATE iiko_jobs SET state='checking',payload=?,next_try=?,error='',attempts=attempts+1
+                WHERE order_id=? AND state='pending' AND payload='' AND credentials=? AND EXISTS (
+                    SELECT 1 FROM orders WHERE id=iiko_jobs.order_id AND status NOT IN ('cancelled','done')
+                    AND (payment_method!='tbank' OR payment_status='paid'))""",
+                                (json.dumps(body,ensure_ascii=False),time.time()+60,oid,row['credentials'])).rowcount
         if not claimed:
             return
         # Once attempted, subsequent runs ONLY query this UUID, including after a timeout.
-        await iiko_call(cfg, '/api/1/deliveries/create', body)
-    result = await iiko_call(cfg, '/api/1/deliveries/by_id', {'organizationId': cfg['organization_id'], 'orderIds': [row['external_id']]})
+        try:
+            await iiko_call(cfg, '/api/1/deliveries/create', body, token)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in (400, 422):
+                raise
+            from .menu_import import menu_failure
+            report, _ = menu_failure(exc, cfg, 'create')
+            reason = report.get('errorDescription') or report.get('errorCode') or 'Проверьте параметры заказа.'
+            hint = ''
+            if cfg.get('address_format') == 'Legacy':
+                hint = ' Если причина в адресе, включите City в iiko.'
+            with db.connect(True) as c:
+                c.execute("UPDATE iiko_jobs SET state='failed',error=? WHERE order_id=? AND state='checking'",
+                          (f'iiko отклонила заказ (HTTP {exc.response.status_code}). {reason[:350]}{hint}', oid))
+            return
+    elif row['state'] != 'checking':
+        return
+    result = await iiko_call(cfg, '/api/1/deliveries/by_id', {'organizationId': cfg['organization_id'], 'orderIds': [row['external_id']]}, token)
     found = next((o for o in result.get('orders', []) if o.get('id') == row['external_id']), None)
     state = found.get('creationStatus') if found else None
+    message = ''
+    if state == 'Error':
+        info = found.get('errorInfo') or {}
+        reason = info.get('message') or info.get('code') or 'Проверьте журнал iiko.'
+        message = 'iiko отклонила заказ. ' + str(reason)[:350]
+    if state == 'Success' and order['method'] == 'delivery':
+        remote_total = (found.get('order') or {}).get('sum')
+        if remote_total is not None:
+            try:
+                amount = db.parse_money(remote_total)
+                if amount != order['total']:
+                    message = (f"Проверьте чек! В iiko {db.money(amount, order['currency'])}, "
+                               f"на сайте {db.money(order['total'], order['currency'])}. Не отправляйте повторно.")
+            except ValueError:
+                message = 'Заказ принят. Проверьте итог на кассе вручную.'
     with db.connect(True) as c:
-        c.execute('UPDATE iiko_jobs SET state=?,next_try=?,error=? WHERE order_id=?',
-                  ('sent' if state=='Success' else 'failed' if state=='Error' else 'checking', time.time()+60,
-                   'iiko отклонила заказ. Проверьте UUID, стоп-лист и журнал iiko.' if state=='Error' else '', oid))
+        c.execute("UPDATE iiko_jobs SET state=?,next_try=?,error=? WHERE order_id=? AND state='checking'",
+                  ('sent' if state=='Success' else 'failed' if state=='Error' else 'checking', time.time()+60, message, oid))
 
 
 async def tick():
@@ -302,7 +370,11 @@ async def tick():
                         c.execute("UPDATE payments SET next_try=?,attempts=0 WHERE order_id=? AND state IN ('CONFIRMED','PARTIAL_REFUNDED')", (time.time()+3600,oid))
             except Exception as exc:
                 message = diagnostic(exc) if table=='payments' else (str(exc) if type(exc) is ValueError else 'Нет подтверждения от сервиса. Повторим проверку автоматически.')
+                if table == 'iiko_jobs' and isinstance(exc, httpx.HTTPStatusError):
+                    message = f'iiko HTTP {exc.response.status_code} ({exc.request.url.path}). Повторим проверку автоматически.'
                 with db.connect(True) as c:
+                    if table == 'iiko_jobs' and type(exc) is ValueError:
+                        c.execute("UPDATE iiko_jobs SET attempts=60 WHERE order_id=? AND state='pending'", (oid,))
                     c.execute(f'UPDATE {table} SET error=? WHERE order_id=?', (message, oid))
                 log.warning('%s order %s: %s', table, oid, type(exc).__name__)
 

@@ -204,7 +204,7 @@ async def save_integration(request: Request, name: str):
         else:
             for k in ('app_id','organization_id','terminal_group','delivery_product','payment_type'):
                 value[k] = uuid_field(field(form,k,36,False))
-            value['city_format'] = form.get('city_format')=='on'
+            value.pop('city_format', None)
             value['external_menu'] = field(form,'external_menu',100,False)
             value['price_category'] = uuid_field(field(form,'price_category',36,False))
             if value['enabled'] and not all(value.get(k) for k in ('api_key','app_id','client_secret','organization_id','terminal_group')):
@@ -215,6 +215,27 @@ async def save_integration(request: Request, name: str):
         return redirect('/admin/integrations',error=exc)
     finally:
         await form.close()
+
+
+@router.post('/admin/integrations/iiko/check-delivery')
+async def check_delivery(request: Request):
+    from .admin import form_data, redirect
+    from .integrations import delivery_settings
+    await form_data(request)
+    cfg = get_config('iiko')
+    url = '/admin/integrations'
+    if not all(cfg.get(k) for k in ('organization_id', 'terminal_group', 'api_key', 'app_id', 'client_secret')):
+        return redirect(url, error='Сохраните доступы iiko, организацию и терминальную группу.')
+    settings = db.settings()
+    fee = int(settings['delivery_fee'])
+    try:
+        resolved, _, source = await delivery_settings(cfg, fee)
+    except Exception as exc:
+        reason = str(exc) if type(exc) is ValueError else 'Не удалось прочитать параметры доставки iiko. Проверьте доступ и повторите позже.'
+        return redirect(url, error=reason)
+    fmt = resolved['address_format']
+    note = ' Если касса отклоняет Legacy, включите новый формат City в iiko.' if fmt == 'Legacy' else ''
+    return redirect(url, ok=f"Адрес {fmt}. Тариф сайта {db.money(fee, settings['currency'])}, {source}. Заказ не создавался." + note)
 
 
 @router.post('/admin/integrations/iiko/check')
@@ -280,8 +301,17 @@ async def check_payment(request: Request, oid: int):
 @router.post('/admin/iiko/{oid:int}/check')
 async def check_job(request: Request, oid: int):
     from .admin import form_data, redirect
+    from .vault import seal, unseal
     await form_data(request)
     with db.connect(True) as c:
-        c.execute("UPDATE iiko_jobs SET next_try=0,attempts=0 WHERE order_id=? AND state IN ('pending','checking')",(oid,))
+        # A manual retry may use a corrected service, never a different restaurant or credentials.
+        job = c.execute("SELECT credentials FROM iiko_jobs WHERE order_id=? AND state='pending' AND payload=''", (oid,)).fetchone()
+        if job:
+            cfg = unseal(job['credentials'])
+            current = get_config('iiko', c)
+            if all(cfg.get(k) and cfg[k] == current.get(k) for k in ('organization_id', 'terminal_group')):
+                cfg['delivery_product'] = current.get('delivery_product', '')
+                c.execute('UPDATE iiko_jobs SET credentials=? WHERE order_id=?', (seal(cfg), oid))
+        c.execute("UPDATE iiko_jobs SET next_try=0,attempts=0,error='' WHERE order_id=? AND state IN ('pending','checking')",(oid,))
         c.execute("UPDATE iiko_jobs SET sync_next=0 WHERE order_id=? AND state='sent'",(oid,))
     return redirect('/admin/integrations',ok='Проверка iiko запланирована')
