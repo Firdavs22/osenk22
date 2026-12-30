@@ -64,6 +64,42 @@
       $('.checkout-submit').disabled = false;
     } catch (e) { if (version === quoteVersion) { error.textContent = e.message; $('#quote-summary').replaceChildren(); } }
   }
+  // Refresh at server-provided boundaries without reloading an unfinished checkout.
+  let statusTimer, refreshing = false;
+  const openForOrders = () => $('#shop-status').dataset.open === '1';
+  function scheduleRefresh() {
+    clearTimeout(statusTimer);
+    const seconds = Number($('#shop-status').dataset.next);
+    if (seconds > 0) statusTimer = setTimeout(refreshStatus, Math.min(seconds, 86400) * 1000);
+  }
+  async function refreshStatus() {
+    if (refreshing || document.hidden) return;
+    refreshing = true;
+    try {
+      const response = await fetch('/shop-status', {cache:'no-store'});
+      if (!response.ok) throw new Error();
+      const fragment = document.createElement('template');
+      fragment.innerHTML = await response.text();
+      const next = fragment.content.querySelector('#shop-status');
+      if (!next) throw new Error();
+      const wasOpen = openForOrders();
+      $('#shop-status').replaceWith(next);
+      $$('[data-shop-hours]').forEach(n => n.textContent = next.dataset.hours);
+      if (openForOrders() !== wasOpen) {
+        $$('[data-add]').forEach(n => n.disabled = !openForOrders());
+        $$('template[id^="detail-"]').forEach(t => {
+          t.content.querySelectorAll('[data-add]').forEach(n => n.disabled = !openForOrders());
+        });
+        if (cartDialog.open && !form.hidden) await updateQuote();
+      }
+      scheduleRefresh();
+    } catch {
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(refreshStatus, 30000);
+    } finally { refreshing = false; }
+  }
+  scheduleRefresh();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });
   function mutate(id, delta, announce = false) {
     quote = null; $('.checkout-submit').disabled = true;
     cartQueue = cartQueue.then(async () => {
@@ -76,7 +112,7 @@
   }
   document.addEventListener('click', async event => {
     const add = event.target.closest('[data-add]');
-    if (add) { add.disabled = true; await mutate(Number(add.dataset.add), 1, true); add.disabled = false; }
+    if (add && openForOrders()) { add.disabled = true; await mutate(Number(add.dataset.add), 1, true); add.disabled = !openForOrders(); }
     const detail = event.target.closest('[data-detail]');
     if (detail) { window.shopAnalytics?.goal('product_view'); $('#product-content').replaceChildren($('#detail-' + detail.dataset.detail).content.cloneNode(true)); show($('#product-dialog')); }
     const close = event.target.closest('[data-close]'); if (close) close.closest('dialog').close();

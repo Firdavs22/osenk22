@@ -6,7 +6,7 @@ import time
 from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 
-from . import config
+from . import config, season
 
 STATUSES = {'new': 'Новый', 'accepted': 'Принят', 'cooking': 'Готовится',
             'ready': 'Готов / передан курьеру', 'done': 'Выполнен', 'cancelled': 'Отменён'}
@@ -82,9 +82,13 @@ def init():
         migrate(c)
 
 
+def stored_settings(c):
+    return dict(c.execute('SELECT key,value FROM settings').fetchall())
+
+
 def settings(c=None):
     if c is not None:
-        return dict(c.execute('SELECT key,value FROM settings').fetchall())
+        return season.apply(stored_settings(c))
     with connect() as conn:
         return settings(conn)
 
@@ -176,10 +180,11 @@ def quote(user, data, c=None):
     if c is None:
         with connect() as conn:
             return quote(user, data, conn)
-    s = settings(c)
+    stored = stored_settings(c)
+    s = season.apply(stored)
     items = [dict(p) for p in cart(user, c)]
     if s['orders_open'] != '1':
-        raise ValueError('Приём заказов сейчас закрыт. Попробуйте в рабочее время.')
+        raise ValueError(s['pause_message'] or 'Приём заказов сейчас закрыт. Попробуйте в рабочее время.')
     if not items:
         raise ValueError('Корзина пуста')
     if any(not p['active'] for p in items):
@@ -208,7 +213,9 @@ def quote(user, data, c=None):
     discount = subtotal - sum(p['price'] * p['quantity'] for p in items)
     from .shop_policy import snapshot
     legal_text, legal_hash = snapshot(s)
-    digest = hashlib.sha256(json.dumps([items, s, method, district, legal_hash], sort_keys=True).encode()).hexdigest()
+    # Presentation and time until the next transition cannot invalidate a checkout.
+    terms = {k: v for k, v in stored.items() if k not in season.DEFAULTS}
+    digest = hashlib.sha256(json.dumps([items, terms, method, district, legal_hash], sort_keys=True).encode()).hexdigest()
     return {'items': items, 'subtotal': subtotal, 'discount': discount, 'district': district,
             'legal_snapshot': legal_text, 'delivery': delivery, 'total': subtotal - discount + delivery,
             'currency': s['currency'], 'fingerprint': digest}

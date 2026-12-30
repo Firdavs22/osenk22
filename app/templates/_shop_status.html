@@ -1,0 +1,13 @@
+<div id="shop-status" aria-live="polite" data-open="{{ shop.orders_open }}" data-next="{{ shop.next_change }}" data-hours="{{ shop.display_hours }}">
+{% if shop.strip_visible %}
+<aside class="shop-strip" aria-label="Объявление магазина">
+  {% if shop.strip_link %}<a href="{{ shop.strip_link }}">{% else %}<div>{% endif %}
+    {% if shop.strip_snow == '1' %}<span aria-hidden="true" class="strip-star">❄</span>{% endif %}
+    {% if shop.strip_title %}<strong>{{ shop.strip_title }}</strong>{% endif %}
+    {% if shop.strip_message %}<span class="strip-copy">{% if shop.strip_text == '{график}' %}{% for part in shop.strip_message.split(' · ') %}<span>{{ part }}</span>{% endfor %}{% else %}{{ shop.strip_message }}{% endif %}</span>{% endif %}
+    {% if shop.strip_link %}<span aria-hidden="true" class="strip-arrow">↗</span></a>{% else %}</div>{% endif %}
+</aside>
+{% endif %}
+{% if shop.paused %}<div class="store-notice">{{ shop.pause_message }} Меню доступно для просмотра.</div>
+{% elif shop.orders_open != '1' %}<div class="store-notice">Сейчас мы не принимаем заказы. Меню доступно для просмотра. {{ shop.display_hours }}</div>{% endif %}
+</div>

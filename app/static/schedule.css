@@ -1,0 +1,34 @@
+.shop-strip {
+  background: linear-gradient(110deg, #ffffff0b, transparent 45%, #0000000a), var(--strip-bg,#992a22);
+  color: var(--strip-ink,#fff);
+  margin-bottom: 20px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px #ffffff1c;
+  overflow-wrap: anywhere;
+}
+.shop-strip > :is(div,a) {
+  display:flex; justify-content:center; align-items:center; gap:12px;
+  padding:15px 22px; color:inherit; text-decoration:none; font-size:15px; line-height:1.45;
+}
+.shop-strip a:hover .strip-copy { text-decoration:underline; text-underline-offset:3px }
+.shop-strip strong { font-weight:700 }
+.shop-strip .strip-copy { white-space:pre-line }
+.strip-copy > span + span::before { content:' · ' }
+.shop-strip strong:not([hidden]) + .strip-copy { border-left:1px solid currentColor; padding-left:18px; margin-left:6px }
+.strip-star,.strip-arrow { font-size:22px; line-height:1 }
+.schedule-editor { display:grid; gap:22px; min-width:0 }
+.schedule-editor :is(section,.form-grid,.two-cols,label,input,div) { min-width:0 }
+.schedule-editor input[type=color] { width:100%; height:44px; padding:5px; cursor:pointer }
+.schedule-editor > button { justify-self:start }
+.schedule-editor code { color:inherit; font-size:1.1em }
+.schedule-editor .shop-strip { margin:16px 0 24px }
+@media (max-width:760px) {
+  .shop-strip { margin-bottom:16px }
+  .shop-strip > :is(div,a) { flex-wrap:wrap; gap:4px 8px; text-align:center; padding:13px 15px; font-size:14px }
+  .shop-strip .strip-star,.shop-strip .strip-arrow { font-size:17px }
+  .strip-copy > span { display:block }
+  .strip-copy > span + span::before { content:none }
+  .shop-strip strong:not([hidden]) + .strip-copy { width:100%; margin:0; padding:0; border:0 }
+  .shop-strip .strip-arrow { order:-1 }
+  .schedule-editor :is(.form-grid,.two-cols) { grid-template-columns:minmax(0,1fr); gap:4px }
+}

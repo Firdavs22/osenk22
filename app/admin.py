@@ -537,6 +537,28 @@ def legacy_login():
     return redirect('/admin/login')
 
 
+@app.get('/admin/settings/schedule')
+def schedule_page(request: Request):
+    require_admin(request)
+    return render(request, 'schedule.html', page='schedule')
+
+
+@app.post('/admin/settings/schedule')
+async def save_schedule(request: Request):
+    from .season import validate
+    form = await form_data(request)
+    try:
+        values = validate(form)
+        with db.connect(True) as c:
+            c.executemany('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                          values.items())
+        return redirect('/admin/settings/schedule', ok='Плашка и расписание сохранены')
+    except ValueError as exc:
+        return redirect('/admin/settings/schedule', error=exc)
+    finally:
+        await form.close()
+
+
 from .store import router as store_router
 from .content_admin import router as content_router
 from .menu_import import router as menu_router

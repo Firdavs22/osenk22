@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block title %}Плашка и график{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/schedule.css">
+<header><div><p class="eyebrow">НАСТРОЙКИ МАГАЗИНА</p><h1>Плашка и график</h1>
+<p class="muted">Время Казани и Москвы (UTC+3). Все даты действуют один раз.</p></div>
+<a class="primary button" href="/" target="_blank" rel="noopener">Открыть витрину ↗</a></header>
+{% include '_settings_nav.html' %}
+<form class="schedule-editor" action="/admin/settings/schedule" method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<section class="panel padded">
+  <h2>Объявление под шапкой</h2>
+  <label class="check"><input type="checkbox" name="strip_enabled" {{ 'checked' if shop.strip_enabled=='1' }}>Показывать плашку на витрине</label>
+  <div class="shop-strip" id="strip-preview"><div><span class="strip-star" aria-hidden="true">❄</span><strong>{{ shop.strip_title }}</strong><span class="strip-copy">{{ shop.strip_message }}</span><span class="strip-arrow" aria-hidden="true">↗</span></div></div>
+  <div class="form-grid">
+    <div>
+      <label>Заголовок<input name="strip_title" value="{{ shop.strip_title }}" maxlength="80"></label>
+      <label>Текст плашки<textarea name="strip_text" rows="3" maxlength="350">{{ shop.strip_text }}</textarea></label>
+      <p class="hint">Вместо <code>{график}</code> появятся даты и часы перерыва ниже. Для акции или другого объявления напишите свой текст.</p>
+      <label>Ссылка по нажатию (необязательно)<input name="strip_link" value="{{ shop.strip_link }}" placeholder="https:// или #catalog" maxlength="512"></label>
+    </div>
+    <div>
+      <label>Цвет фона<input name="strip_color" type="color" value="{{ shop.strip_color }}"></label>
+      <label class="check"><input name="strip_snow" type="checkbox" {{ 'checked' if shop.strip_snow=='1' }}>Показывать снежинку</label>
+      <label>Начать показ<input name="strip_start" type="datetime-local" value="{{ shop.strip_start }}"></label>
+      <label>Скрыть плашку<input name="strip_end" type="datetime-local" value="{{ shop.strip_end }}"></label>
+      <p class="hint">Оставьте даты пустыми для постоянного показа. Отключение плашки сохраняет текст и оформление.</p>
+    </div>
+  </div>
+</section>
+<section class="panel padded">
+  <h2>Перерыв в приёме заказов</h2>
+  <label class="check"><input type="checkbox" name="pause_enabled" {{ 'checked' if shop.pause_enabled=='1' }}>Автоматически приостанавливать приём заказов</label>
+  <div class="two-cols">
+    <label>Закрыть приём<input name="pause_start" type="datetime-local" value="{{ shop.pause_start }}"></label>
+    <label>Возобновить приём<input name="pause_end" type="datetime-local" value="{{ shop.pause_end }}"></label>
+  </div>
+  <p class="hint">Перерыв действует на сайте, в Telegram и MAX независимо от показа плашки. Уже оформленные заказы сохраняются.</p>
+  {% if shop.manual_open != '1' %}<p class="notice">Магазин закрыт вручную. Для возобновления после перерыва включите «Принимать заказы» в разделе <a href="/admin/settings">Магазин и доставка</a>.</p>{% endif %}
+  {% if shop.paused %}<p class="notice">{{ shop.pause_message }}</p>{% endif %}
+</section>
+<button class="primary" type="submit">Сохранить плашку и график</button>
+</form>
+<script src="/static/schedule.js" defer></script>
+{% endblock %}

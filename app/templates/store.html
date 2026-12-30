@@ -2,7 +2,7 @@
 {% block cart_button %}<button class="cart-button" data-open-cart>Корзина <span data-cart-count>{{ cart.quantity }}</span></button>{% endblock %}
 {% block content %}
 <main class="store-main">
-{% if shop.orders_open != '1' %}<div class="store-notice">Сейчас мы не принимаем заказы. Меню доступно для просмотра. {{ shop.hours }}</div>{% endif %}
+{% include '_shop_status.html' %}
 {% if slides %}<section class="hero" aria-label="Предложения магазина" aria-roledescription="карусель" data-mode="{{ shop.hero_mode }}">
 {% for slide in (slides if shop.hero_mode == 'carousel' else slides[:1]) %}
 <article id="banner-{{ slide.id }}" class="hero-slide banner-{{ slide.layout }} align-{{ slide.text_align }}" {{ 'hidden' if not loop.first }} aria-label="{{ slide.title }}">

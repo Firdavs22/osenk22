@@ -22,8 +22,12 @@ def checkout_destination(order):
 @router.get('/banner-styles.css')
 def banner_styles():
     from fastapi.responses import Response
+    from .season import foreground
     rules = []
     with db.connect() as c:
+        bg = db.settings(c)['strip_color']
+        if re.fullmatch(r'#[0-9a-fA-F]{6}', bg):
+            rules.append(f".shop-strip{{--strip-bg:{bg};--strip-ink:{foreground(bg)};}}")
         for s in c.execute('SELECT * FROM slides WHERE active=1'):
             colors = [s[k] if re.fullmatch(r'#[a-fA-F0-9]{6}',s[k]) else '#ffffff' for k in ('text_color','button_color','button_text_color')]
             overlay = max(0,min(80,int(s['overlay'])))/100
@@ -96,6 +100,12 @@ def storefront(request: Request, platform: str = ''):
     return render(request, 'store.html', products=public, categories=[c for c in db.categories() if c['id'] in available_categories], slides=slides,
                   tags=labels,
                   online=payment_enabled(), districts=DISTRICTS, cart=cart_state(visitor(request)))
+
+
+@router.get('/shop-status')
+def shop_status(request: Request):
+    from .admin import render
+    return render(request, '_shop_status.html')
 
 
 @router.get('/assets/{filename}')
