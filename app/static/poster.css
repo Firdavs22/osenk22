@@ -1,0 +1,103 @@
+/* Russo One by Jovanny Lemonad, SIL OFL 1.1. See fonts/RussoOne-OFL.txt. */
+@font-face {
+  font-family: "Russo One";
+  src: url("/static/fonts/RussoOne-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+.hero-slide.banner-poster,.poster-sample {
+  container-type:inline-size;
+  display:block;
+  min-height:0;
+  width:100%;
+  color:var(--banner-text,#fff);
+  text-align:left;
+  font-family:Arial,sans-serif;
+}
+.banner-poster [hidden], .slide-editor [data-poster-options][hidden] {display:none!important}
+.poster-stage {
+  position:relative; isolation:isolate; overflow:hidden;
+  display:flex; align-items:center; box-sizing:border-box;
+  min-height:56.25cqw; padding:5cqw 4.7cqw 12.5cqw;
+  background:linear-gradient(110deg,#1c1010 5%,#711707 54%,#ff530f);
+}
+.poster-stage > picture {display:contents}
+.banner-poster .poster-photo, .poster-stage::before {
+  position:absolute; inset:0; width:100%; height:100%; max-width:none;
+  object-fit:cover; object-position:center; border-radius:0; z-index:-2;
+}
+.poster-stage::before {
+  content:"";z-index:-1;
+  background:linear-gradient(var(--poster-direction,90deg), rgba(0,0,0,var(--banner-shade,0)) 15%, transparent 84%);
+}
+.banner-poster.align-right {--poster-direction:270deg}
+.banner-poster.align-center .poster-stage::before {background:rgba(0,0,0,var(--banner-shade,0))}
+.poster-copy {
+  position:relative; min-width:0; width:53cqw; display:flex; flex-direction:column; align-items:flex-start;
+  overflow-wrap:anywhere;
+}
+.banner-poster.align-center .poster-stage {justify-content:center}
+.banner-poster.align-center .poster-copy {text-align:center;align-items:center}
+.banner-poster.align-right .poster-stage {justify-content:flex-end}
+.banner-poster.align-right .poster-copy {text-align:right;align-items:flex-end}
+.poster-kicker {
+  font:500 max(11px,1.16cqw)/1.4 Arial,sans-serif; letter-spacing:.22em;
+  display:flex; align-items:center; gap:1.25cqw; text-transform:uppercase; margin-bottom:1.38cqw;
+}
+.poster-kicker::before {content:"";width:3.6cqw;height:2px;background:currentColor;flex-shrink:0}
+.banner-poster .poster-title {
+  color:inherit; font:400 calc(8cqw * var(--poster-scale,1))/.96 "Russo One",Impact,sans-serif;
+  text-transform:uppercase; letter-spacing:-.025em; margin:0; padding:0;
+  max-width:none; width:137%; transform:scaleX(.73); transform-origin:left;
+  text-wrap:balance;
+}
+.banner-poster.align-center .poster-title {transform-origin:center}
+.banner-poster.align-right .poster-title {transform-origin:right}
+.poster-title > span {display:block}
+.poster-line.highlight {color:var(--poster-accent,#ff590e)}
+.banner-poster .poster-desc {
+  color:inherit; font:400 max(15px,1.92cqw)/1.25 Arial,sans-serif;
+  white-space:pre-line; max-width:40cqw; margin:1.18cqw 0 0; text-wrap:pretty;
+}
+.poster-price small {display:inline;margin:0;font-size:.48em;color:inherit;letter-spacing:0}
+.poster-price {
+  margin-top:1.3cqw; padding:.55cqw 4cqw .6cqw 2.8cqw; max-width:100%;
+  font:400 5.65cqw/1.07 "Russo One",Arial,sans-serif; letter-spacing:-.04em;
+  color:white; background:linear-gradient(106deg,var(--poster-accent,#ff590e),#f52f04);
+  border-radius:1.8cqw 0 0 1.8cqw;
+  clip-path:polygon(0 0,95% 0,99% 3%,94% 8%,100% 14%,95% 17%,98% 25%,95% 34%,99% 36%,94% 43%,97% 51%,94% 55%,99% 61%,94% 65%,96% 74%,93% 79%,96% 82%,91% 88%,94% 92%,88% 100%,0 100%);
+}
+.banner-poster .poster-cta {
+  margin-top:1.95cqw; max-width:100%; box-sizing:border-box; text-decoration:none;
+  display:inline-flex; align-items:center; justify-content:center; gap:2.2cqw;
+  border-radius:2.15cqw; padding:.65cqw 1.65cqw .65cqw 3.1cqw;
+  background:var(--banner-button,#09090b); color:var(--banner-button-text,#fff);
+  font:700 max(14px,1.62cqw)/1.25 Arial,sans-serif;
+}
+.poster-cta i {
+  flex:none; display:grid;place-items:center; aspect-ratio:1;width:max(30px,3.4cqw);border-radius:50%;
+  color:#090909; background:var(--poster-accent,#ff590e); transition:transform .18s;
+}
+.poster-cta svg {width:63%;height:63%}
+.poster-cta:hover i {transform:translateX(8%)}
+.poster-cta:focus-visible {outline:3px solid currentColor;outline-offset:4px}
+.poster-editor {min-width:0; margin:10px 0 24px}
+.poster-preview-head {display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.poster-sample {border-radius:14px;overflow:hidden;margin:auto;pointer-events:none}
+.poster-sample.mobile-preview {max-width:380px}
+.slide-editor .form-grid > div {min-width:0}
+@container (max-width: 660px) {
+  .poster-stage {min-height:122cqw; align-items:flex-start; padding:10cqw 6cqw 24cqw}
+  .banner-poster .poster-stage::before, .banner-poster.align-center .poster-stage::before {
+    background:linear-gradient(160deg,#10030070,#10030060 52%,transparent 80%),linear-gradient(180deg,rgba(0,0,0,var(--banner-shade,0)) 23%,transparent 85%);
+  }
+  .poster-copy {width:100%}
+  .poster-kicker {font-size:max(10px,2.6cqw);gap:3cqw;letter-spacing:.14em;margin-bottom:4cqw}
+  .poster-kicker::before {width:8cqw}
+  .banner-poster .poster-title {font-size:calc(13.5cqw * var(--poster-scale,1));line-height:.99}
+  .banner-poster .poster-desc {margin-top:3.8cqw;max-width:78cqw;font-size:max(15px,4.25cqw)}
+  .poster-price {margin-top:4cqw;padding:1cqw 7cqw 1.5cqw 5cqw;border-radius:4cqw 0 0 4cqw;font-size:10cqw}
+  .banner-poster .poster-cta {margin-top:5cqw;padding:2cqw 3.7cqw 2cqw 6cqw;gap:5cqw;border-radius:6cqw;font-size:max(14px,4.3cqw)}
+  .poster-cta i {width:max(32px,9cqw)}
+}

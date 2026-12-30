@@ -31,6 +31,10 @@ def banner_styles():
         for s in c.execute('SELECT * FROM slides WHERE active=1'):
             colors = [s[k] if re.fullmatch(r'#[a-fA-F0-9]{6}',s[k]) else '#ffffff' for k in ('text_color','button_color','button_text_color')]
             overlay = max(0,min(80,int(s['overlay'])))/100
+            if s['layout'] == 'poster':
+                accent = s['poster_accent'] if re.fullmatch(r'#[a-fA-F0-9]{6}', s['poster_accent']) else '#ff590e'
+                scale = max(65, min(125, int(s['poster_size'])))/100
+                rules.append(f"#banner-{int(s['id'])}{{--poster-accent:{accent};--poster-scale:{scale};}}")
             rules.append(f"#banner-{int(s['id'])}{{ --banner-text:{colors[0]}; --banner-button:{colors[1]}; --banner-button-text:{colors[2]}; --banner-shade:{overlay}; }}")
     return Response('\n'.join(rules),media_type='text/css')
 

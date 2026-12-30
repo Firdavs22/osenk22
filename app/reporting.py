@@ -14,6 +14,9 @@ UTM = ('utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term')
 def migrate(c):
     for table, fields in {
         'slides': {'layout': "TEXT NOT NULL DEFAULT 'split'", 'mobile_photo': "TEXT NOT NULL DEFAULT ''",
+                   'poster_kicker': "TEXT NOT NULL DEFAULT ''", 'poster_line': "TEXT NOT NULL DEFAULT ''",
+                   'poster_price': "TEXT NOT NULL DEFAULT ''", 'poster_accent': "TEXT NOT NULL DEFAULT '#ff590e'",
+                   'poster_highlight': 'INTEGER NOT NULL DEFAULT 0', 'poster_size': 'INTEGER NOT NULL DEFAULT 100',
                    'text_align': "TEXT NOT NULL DEFAULT 'left'", 'text_color': "TEXT NOT NULL DEFAULT '#ffffff'",
                    'button_color': "TEXT NOT NULL DEFAULT '#ad3529'", 'button_text_color': "TEXT NOT NULL DEFAULT '#ffffff'",
                    'overlay': 'INTEGER NOT NULL DEFAULT 30', 'show_text': 'INTEGER NOT NULL DEFAULT 1',

@@ -1,0 +1,22 @@
+<div class="poster-stage">
+  {% if preview %}<img class="poster-photo" alt="" hidden>
+  {% elif slide.photo or slide.mobile_photo %}
+  <picture>
+    {% if slide.mobile_photo %}<source media="(max-width: 760px)" srcset="/assets/{{ slide.mobile_photo }}">{% endif %}
+    <img class="poster-photo" src="/assets/{{ slide.photo or slide.mobile_photo }}" alt="{{ slide.title if not slide.show_text else '' }}">
+  </picture>
+  {% endif %}
+  <div class="poster-copy">
+    {% if preview or slide.show_text %}
+    {% if preview or slide.poster_kicker %}<div class="poster-kicker">{{ slide.poster_kicker }}</div>{% endif %}
+    <h1 class="poster-title"><span>{{ slide.title }}</span>{% if preview or slide.poster_line %}<span class="poster-line {{ 'highlight' if slide.poster_highlight }}">{{ slide.poster_line }}</span>{% endif %}</h1>
+    {% if preview or slide.subtitle %}<p class="poster-desc">{{ slide.subtitle }}</p>{% endif %}
+    {% if preview or slide.poster_price %}<div class="poster-price">{% if slide and slide.poster_price.lower().startswith('от ') %}<small>от</small> {{ slide.poster_price[3:] }}{% else %}{{ slide.poster_price }}{% endif %}</div>{% endif %}
+    {% endif %}
+    {% if preview or slide.show_button %}
+    <a class="poster-cta" {% if not preview %}href="{{ slide.target }}"{% endif %}><span>{{ slide.button }}</span>
+      <i aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M3 12h17m-8-8 8 8-8 8"/></svg></i>
+    </a>
+    {% endif %}
+  </div>
+</div>

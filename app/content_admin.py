@@ -77,8 +77,15 @@ async def save_slide(request: Request):
         title, subtitle, button = field(form,'title',100),field(form,'subtitle',400,False),field(form,'button',40)
         layout = field(form,'layout',20,False) or 'split'
         align = field(form,'text_align',10,False) or 'left'
-        if layout not in ('split','background','image') or align not in ('left','center','right'):
+        if layout not in ('split','background','image','poster') or align not in ('left','center','right'):
             raise ValueError('Выберите оформление и положение текста')
+        kicker = field(form,'poster_kicker',80,False)
+        second = field(form,'poster_line',100,False)
+        price = field(form,'poster_price',24,False)
+        accent = field(form,'poster_accent',7,False) or '#ff590e'
+        size = int(form.get('poster_size') or 100)
+        if not re.fullmatch(r'#[0-9a-fA-F]{6}', accent) or not 65 <= size <= 125:
+            raise ValueError('Проверьте цвет акцента и размер заголовка постера')
         colors = [field(form,k,7,False) or default for k,default in [('text_color','#ffffff'),('button_color','#ad3529'),('button_text_color','#ffffff')]]
         if any(not re.fullmatch(r'#[0-9a-fA-F]{6}',color) for color in colors):
             raise ValueError('Выберите цвет в формате #RRGGBB')
@@ -109,6 +116,8 @@ async def save_slide(request: Request):
                 sid = c.execute('INSERT INTO slides(title,subtitle,button,target,photo,position,active) VALUES (?,?,?,?,?,?,?)',values).lastrowid
             c.execute('UPDATE slides SET layout=?,mobile_photo=?,text_align=?,text_color=?,button_color=?,button_text_color=?,overlay=?,show_text=?,show_button=? WHERE id=?',
                       (layout,mobile_photo,align,*colors,overlay,int(form.get('show_text')=='on' or 'layout' not in form),int(form.get('show_button')=='on' or 'layout' not in form),sid))
+            c.execute('UPDATE slides SET poster_kicker=?,poster_line=?,poster_price=?,poster_accent=?,poster_highlight=?,poster_size=? WHERE id=?',
+                      (kicker,second,price,accent,int(form.get('poster_highlight')=='on'),size,sid))
         return redirect('/admin/appearance',ok='Слайд сохранён')
     except ValueError as exc:
         if filename:
